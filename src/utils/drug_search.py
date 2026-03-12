@@ -4,10 +4,21 @@ import json
 import re
 from pathlib import Path
 
+from remotezip import RemoteZip
+
 
 _CACHE_SIGNATURE = None
 _CACHE_RECORDS = []
 _CACHE_BY_ID = {}
+
+REMOTE_BIOKG_ZIP_URL = "http://snap.stanford.edu/ogb/data/linkproppred/biokg.zip"
+REMOTE_MAPPING_MEMBERS = [
+    "biokg/mapping/function_entidx2name.csv.gz",
+    "biokg/mapping/sideeffect_entidx2name.csv.gz",
+    "biokg/mapping/protein_entidx2name.csv.gz",
+    "biokg/mapping/disease_entidx2name.csv.gz",
+    "biokg/mapping/drug_entidx2name.csv.gz",
+]
 
 
 def _is_missing(value):
@@ -35,6 +46,25 @@ def _resolve_mapping_path():
             return candidate
 
     return None
+
+
+def _ensure_remote_mapping_files():
+    local_mapping_dir = Path("dataset/biokg/mapping")
+    expected_drug_mapping = local_mapping_dir / "drug_entidx2name.csv.gz"
+
+    if expected_drug_mapping.exists():
+        return
+
+    local_mapping_dir.mkdir(parents=True, exist_ok=True)
+
+    with RemoteZip(REMOTE_BIOKG_ZIP_URL) as archive:
+        for member_name in REMOTE_MAPPING_MEMBERS:
+            target = local_mapping_dir / Path(member_name).name
+            if target.exists():
+                continue
+
+            with archive.open(member_name) as source, target.open("wb") as destination:
+                destination.write(source.read())
 
 
 def _load_drugbank_metadata():
@@ -108,6 +138,13 @@ def _build_index():
     signature = _get_signature()
     if signature == _CACHE_SIGNATURE:
         return _CACHE_RECORDS, _CACHE_BY_ID
+
+    if signature[0] is None:
+        try:
+            _ensure_remote_mapping_files()
+        except Exception:
+            pass
+        signature = _get_signature()
 
     mapping_path = _resolve_mapping_path()
     if mapping_path is None:

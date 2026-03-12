@@ -9,3 +9,4 @@ scikit-learn
 python-dotenv
 gdown
 requests
+remotezip

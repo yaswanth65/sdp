@@ -74,9 +74,216 @@
     .link-group a:hover {
       text-decoration: underline;
     }
+    .status-panel {
+      background: #ffffff;
+      border: 1px solid #d7e0ea;
+      border-radius: 8px;
+      padding: 16px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.04);
+      margin-bottom: 20px;
+    }
+    .progress-bar {
+      width: 100%;
+      height: 12px;
+      border-radius: 999px;
+      background: #e7edf3;
+      overflow: hidden;
+      margin: 10px 0 8px;
+    }
+    .progress-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #1f7ae0, #22a06b);
+      transition: width 0.4s ease;
+    }
+    .status-meta {
+      font-size: 0.92rem;
+      color: #4e5d6c;
+      margin: 4px 0;
+    }
+    .search-shell {
+      position: relative;
+      margin: 10px 0;
+    }
+    .suggestions {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: calc(100% + 4px);
+      background: #fff;
+      border: 1px solid #cfd8e3;
+      border-radius: 8px;
+      box-shadow: 0 10px 22px rgba(0,0,0,0.08);
+      max-height: 220px;
+      overflow-y: auto;
+      z-index: 10;
+      display: none;
+    }
+    .suggestion-item {
+      padding: 10px 12px;
+      cursor: pointer;
+      border-bottom: 1px solid #eef2f6;
+    }
+    .suggestion-item:last-child {
+      border-bottom: none;
+    }
+    .suggestion-item:hover {
+      background: #f4f8fc;
+    }
+    .selected-meta {
+      font-size: 0.9rem;
+      color: #5d6b79;
+      margin-top: -4px;
+      margin-bottom: 8px;
+    }
+    .field-help {
+      font-size: 0.88rem;
+      color: #5d6b79;
+      margin-top: -2px;
+      margin-bottom: 8px;
+    }
+    .manual-details {
+      margin-top: 18px;
+      border-top: 1px solid #e5ebf1;
+      padding-top: 14px;
+    }
   </style>
 
   <script>
+    function debounce(fn, delay) {
+      let timer = null;
+      return (...args) => {
+        clearTimeout(timer);
+        timer = setTimeout(() => fn(...args), delay);
+      };
+    }
+
+    async function queryDrugSearch(query) {
+      const res = await fetch(`/drug_search?q=${encodeURIComponent(query)}&limit=8`);
+      return res.json();
+    }
+
+    function hideSuggestions(containerId) {
+      const container = document.getElementById(containerId);
+      container.style.display = 'none';
+      container.innerHTML = '';
+    }
+
+    function setSelectedDrug(fieldKey, item) {
+      document.getElementById(`${fieldKey}_name`).value = item.label;
+      document.getElementById(`${fieldKey}_id`).value = item.id;
+      document.getElementById(`${fieldKey}_meta`).textContent = `Selected BioKG ID: ${item.id}${item.drugbank_id ? ` | DrugBank: ${item.drugbank_id}` : ''}`;
+      hideSuggestions(`${fieldKey}_suggestions`);
+    }
+
+    async function updateSuggestions(fieldKey) {
+      const input = document.getElementById(`${fieldKey}_name`);
+      const hiddenId = document.getElementById(`${fieldKey}_id`);
+      const meta = document.getElementById(`${fieldKey}_meta`);
+      const suggestions = document.getElementById(`${fieldKey}_suggestions`);
+      const query = input.value.trim();
+
+      hiddenId.value = '';
+      meta.textContent = '';
+
+      if (!query) {
+        hideSuggestions(`${fieldKey}_suggestions`);
+        return;
+      }
+
+      if (/^\d+$/.test(query)) {
+        hiddenId.value = query;
+        meta.textContent = `Using BioKG ID directly: ${query}`;
+        hideSuggestions(`${fieldKey}_suggestions`);
+        return;
+      }
+
+      const payload = await queryDrugSearch(query);
+      suggestions.innerHTML = '';
+
+      if (!payload.ready) {
+        suggestions.style.display = 'block';
+        suggestions.innerHTML = '<div class="suggestion-item">Drug-name search will become available after the BioKG mapping files finish downloading. You can still type a numeric ID directly.</div>';
+        return;
+      }
+
+      if (!payload.results.length) {
+        suggestions.style.display = 'block';
+        suggestions.innerHTML = '<div class="suggestion-item">No matching drugs found.</div>';
+        return;
+      }
+
+      payload.results.forEach(item => {
+        const row = document.createElement('div');
+        row.className = 'suggestion-item';
+        row.innerHTML = `<strong>${item.label}</strong><br><span>ID: ${item.id}${item.drugbank_id ? ` | ${item.drugbank_id}` : ''}</span>`;
+        row.addEventListener('click', () => setSelectedDrug(fieldKey, item));
+        suggestions.appendChild(row);
+      });
+
+      suggestions.style.display = 'block';
+    }
+
+    function setupDrugAutocomplete(fieldKey) {
+      const input = document.getElementById(`${fieldKey}_name`);
+      const debounced = debounce(() => updateSuggestions(fieldKey), 200);
+      input.addEventListener('input', debounced);
+      input.addEventListener('focus', debounced);
+      document.addEventListener('click', event => {
+        const shell = document.getElementById(`${fieldKey}_shell`);
+        if (!shell.contains(event.target)) {
+          hideSuggestions(`${fieldKey}_suggestions`);
+        }
+      });
+    }
+
+    function normalizeFormIdentifiers() {
+      ['drug1', 'drug2'].forEach(fieldKey => {
+        const input = document.getElementById(`${fieldKey}_name`);
+        const hiddenId = document.getElementById(`${fieldKey}_id`);
+        if (!hiddenId.value && /^\d+$/.test(input.value.trim())) {
+          hiddenId.value = input.value.trim();
+        }
+      });
+    }
+
+    async function refreshRuntimeStatus() {
+      const res = await fetch('/status');
+      const status = await res.json();
+      const panel = document.getElementById('runtime-status-panel');
+      const label = document.getElementById('runtime-status-label');
+      const meta = document.getElementById('runtime-status-meta');
+      const fill = document.getElementById('runtime-progress-fill');
+
+      const progress = status.download_progress || {};
+      const percent = progress.percent ?? 0;
+      fill.style.width = `${percent}%`;
+
+      if (status.ready) {
+        label.textContent = 'KGNN model is ready.';
+      } else if (progress.stage === 'extracting_or_initializing') {
+        label.textContent = 'Dataset download complete. Extracting files and initializing the model.';
+      } else if (status.loading) {
+        label.textContent = 'BioKG dataset is downloading in the background.';
+      } else if (status.error) {
+        label.textContent = 'Background initialization failed.';
+      } else {
+        label.textContent = 'Background initialization is waiting to start.';
+      }
+
+      if (progress.total_mb !== null && progress.total_mb !== undefined) {
+        meta.textContent = `${progress.downloaded_mb} MB of ${progress.total_mb} MB downloaded (${percent.toFixed(1)}%).`;
+      } else {
+        meta.textContent = `${progress.downloaded_mb || 0} MB downloaded.`;
+      }
+
+      if (status.error) {
+        panel.style.borderColor = '#e2a5a5';
+      } else {
+        panel.style.borderColor = '#d7e0ea';
+      }
+    }
+
     async function loadRelations() {
       const res = await fetch('/relations');
       const data = await res.json();
@@ -96,11 +303,21 @@
         select.appendChild(opt);
       });
     }
-    window.onload = loadRelations;
+    window.onload = () => {
+      loadRelations();
+      refreshRuntimeStatus();
+      window.setInterval(refreshRuntimeStatus, 4000);
+      setupDrugAutocomplete('drug1');
+      setupDrugAutocomplete('drug2');
+    };
 
     function setSample() {
-      document.querySelector('input[name="drug1_id"]').value = 58;
-      document.querySelector('input[name="drug2_id"]').value = 89;
+      document.getElementById('drug1_name').value = '58';
+      document.getElementById('drug1_id').value = '58';
+      document.getElementById('drug1_meta').textContent = 'Using BioKG ID directly: 58';
+      document.getElementById('drug2_name').value = '89';
+      document.getElementById('drug2_id').value = '89';
+      document.getElementById('drug2_meta').textContent = 'Using BioKG ID directly: 89';
       document.querySelector('#relation_type').value = "drug-drug_cancer";
     }
   </script>
@@ -109,12 +326,31 @@
 
   <h2>Drug-Drug Interaction Prediction</h2>
 
-  <form method="POST" action="/predict">
-    <label>Drug 1 ID:</label>
-    <input type="number" name="drug1_id" required />
+  <div id="runtime-status-panel" class="status-panel">
+    <div id="runtime-status-label"><strong>Checking KGNN runtime status...</strong></div>
+    <div class="progress-bar">
+      <div id="runtime-progress-fill" class="progress-bar-fill"></div>
+    </div>
+    <div id="runtime-status-meta" class="status-meta"></div>
+  </div>
 
-    <label>Drug 2 ID:</label>
-    <input type="number" name="drug2_id" required />
+  <form method="POST" action="/predict" onsubmit="normalizeFormIdentifiers()">
+    <label>Drug 1 Name or ID:</label>
+    <div id="drug1_shell" class="search-shell">
+      <input type="text" id="drug1_name" name="drug1_name" autocomplete="off" required />
+      <input type="hidden" id="drug1_id" name="drug1_id" />
+      <div id="drug1_suggestions" class="suggestions"></div>
+    </div>
+    <div id="drug1_meta" class="selected-meta"></div>
+
+    <label>Drug 2 Name or ID:</label>
+    <div id="drug2_shell" class="search-shell">
+      <input type="text" id="drug2_name" name="drug2_name" autocomplete="off" required />
+      <input type="hidden" id="drug2_id" name="drug2_id" />
+      <div id="drug2_suggestions" class="suggestions"></div>
+    </div>
+    <div id="drug2_meta" class="selected-meta"></div>
+    <div class="field-help">Type a drug name to search once BioKG mappings are available, or type a numeric BioKG ID directly.</div>
 
     <label>Relation Type:</label>
     <select name="relation_type" id="relation_type" required>
@@ -123,6 +359,10 @@
 
     <button type="submit">Predict</button>
     <button type="button" onclick="setSample()">Try Sample</button>
+
+    <div class="manual-details">
+      <div class="field-help">The submitted request still uses hidden `drug1_id` and `drug2_id` fields after the name is resolved.</div>
+    </div>
   </form>
 
   {% if error %}
@@ -140,6 +380,12 @@
     </p>
     <p>Relation type: <strong>{{ prediction_result.relation }}</strong></p>
     <p>Predicted interaction probability: <strong>{{ prediction_result.prediction | round(4) }}</strong></p>
+    {% if prediction_result.prediction_source %}
+      <p>Prediction source: <strong>{{ prediction_result.prediction_source }}</strong></p>
+    {% endif %}
+    {% if prediction_result.warning %}
+      <p style="color: #8a6d3b; background: #fff7df; border: 1px solid #f0d98c; padding: 10px; border-radius: 6px;">{{ prediction_result.warning }}</p>
+    {% endif %}
 
     {% if prediction_result.prediction >= 0.8 %}
       <p class="status-high">⚠️ High likelihood — potentially significant.</p>
@@ -155,7 +401,9 @@
     <a href="/batch">Batch Prediction Upload</a>
     {% if prediction_result %}
       <a href="/download_log">Download All Predictions</a>
-      <a href="/graph?drug1_id={{ prediction_result.drug1_id }}&drug2_id={{ prediction_result.drug2_id }}" target="_blank">View Full Graph Explanation</a>
+      {% if prediction_result.prediction_source == "kgnn-model" %}
+        <a href="/graph?drug1_id={{ prediction_result.drug1_id }}&drug2_id={{ prediction_result.drug2_id }}" target="_blank">View Full Graph Explanation</a>
+      {% endif %}
     {% endif %}
 
     {% if prediction_result %}

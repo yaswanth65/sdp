@@ -1,7 +1,8 @@
 from flask import request, jsonify, render_template, session, redirect, url_for
-from src.utils.model import model, graph, rel_type_to_id, entity_mappings
-from src.utils.model import model, graph, flat_edge_index, flat_edge_type, rel_type_to_id, entity_mappings
+from src.utils.drug_search import get_drug_name_by_id, resolve_drug_identifier
 from src.utils.id_resolver import resolve_pubchem_cid, resolve_umls_cui
+from src.utils.fallback_predictor import predict_from_edge_lookup
+from src.utils.runtime_state import require_runtime_ready
 import torch
 import os
 import csv
@@ -15,7 +16,7 @@ except ImportError:
     DRUGBANK_ENABLED = False
     lookup_drug_by_cid = lambda cid: None
 try:
-    from utils.drugbank_full_lookup import lookup_full_drug_info
+    from src.utils.drugbank_full_lookup import lookup_full_drug_info
     DRUGBANK_RICH_ENABLED = True
 except ImportError:
     DRUGBANK_RICH_ENABLED = False
@@ -29,6 +30,46 @@ def register_predict(app):
             data = request.get_json() if request.is_json else request.form
 
             relation_str = data.get("relation_type", "drug-drug_cancer")
+            drug1_id = resolve_drug_identifier(data.get("drug1_id"), data.get("drug1_name"))
+            drug2_id = resolve_drug_identifier(data.get("drug2_id"), data.get("drug2_name"))
+
+            try:
+                runtime = require_runtime_ready()
+                model = runtime.model
+                graph = runtime.graph
+                flat_edge_index = runtime.flat_edge_index
+                flat_edge_type = runtime.flat_edge_type
+                rel_type_to_id = runtime.rel_type_to_id
+                entity_mappings = runtime.entity_mappings
+            except Exception:
+                fallback = predict_from_edge_lookup(drug1_id, drug2_id, relation_str)
+                response = {
+                    "drug1_id": drug1_id,
+                    "drug2_id": drug2_id,
+                    "drug1_name": get_drug_name_by_id(drug1_id) or f"drug:{drug1_id}",
+                    "drug2_name": get_drug_name_by_id(drug2_id) or f"drug:{drug2_id}",
+                    "relation_type": relation_str,
+                    "predicted_interaction_probability": fallback["score"],
+                    "warning": fallback["warning"],
+                    "prediction_source": fallback["source"],
+                    "is_known_interaction": fallback["is_known_interaction"],
+                }
+
+                if request.is_json:
+                    return jsonify(response)
+
+                session["prediction_result"] = {
+                    "prediction": fallback["score"],
+                    "relation": relation_str,
+                    "drug1_id": drug1_id,
+                    "drug2_id": drug2_id,
+                    "drug1_name": response["drug1_name"],
+                    "drug2_name": response["drug2_name"],
+                    "warning": fallback["warning"],
+                    "prediction_source": fallback["source"],
+                }
+                return redirect(url_for("index"))
+
             matched_rel = next((k for k in rel_type_to_id if k[1] == relation_str), None)
 
             if matched_rel is None:
@@ -36,8 +77,6 @@ def register_predict(app):
                 return jsonify({"error": error_msg}) if request.is_json else render_template("index.html", error=error_msg)
 
             src_type, _, dst_type = matched_rel
-            drug1_id = int(data["drug1_id"])
-            drug2_id = int(data["drug2_id"])
 
             # Validate node ID range
             max_src = graph[src_type].num_nodes
@@ -90,7 +129,8 @@ def register_predict(app):
                 "drug1_name": drug1_name,
                 "drug2_name": drug2_name,
                 "relation_type": relation_str,
-                "predicted_interaction_probability": score
+                "predicted_interaction_probability": score,
+                "prediction_source": "kgnn-model"
             }
             # Optional DrugBank info
             cid1 = raw_name1.replace("CID:", "").lstrip("0") if raw_name1.startswith("CID") else None
@@ -116,11 +156,13 @@ def register_predict(app):
                     "drug1_id": drug1_id,
                     "drug2_id": drug2_id,
                     "drug1_name": drug1_name,
-                    "drug2_name": drug2_name
+                    "drug2_name": drug2_name,
+                    "prediction_source": "kgnn-model"
                 }
 
                 return redirect(url_for("index"))
 
 
         except Exception as e:
-            return jsonify({"error": str(e)}) if request.is_json else render_template("index.html", error=str(e))
+            status_code = 500
+            return (jsonify({"error": str(e)}), status_code) if request.is_json else (render_template("index.html", error=str(e)), status_code)

@@ -195,3 +195,7 @@ model_checkpoint.pt
 # DrugBank data
 backend/drugbank_data
 drugbank_data/
+
+# Local generated files
+temp_batch.csv
+batch_out.csv

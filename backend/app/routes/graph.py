@@ -1,11 +1,16 @@
 from flask import request, jsonify, render_template, redirect, url_for
-from src.utils.model import model, graph, flat_edge_type, entity_mappings
 from src.explain.explain_pg import run_pgexplainer
+from src.utils.runtime_state import require_runtime_ready
 
 def register_graph_routes(app):
 
     @app.route("/graph_data")
     def graph_data():
+        runtime = require_runtime_ready()
+        model = runtime.model
+        graph = runtime.graph
+        entity_mappings = runtime.entity_mappings
+
         drug1_id = request.args.get("drug1_id")
         drug2_id = request.args.get("drug2_id")
 

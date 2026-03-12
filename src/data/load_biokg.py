@@ -1,5 +1,6 @@
 import os
-import shutil
+import zipfile
+
 import torch
 from ogb.linkproppred import LinkPropPredDataset
 from torch_geometric.transforms import ToUndirected
@@ -10,16 +11,23 @@ original_torch_load = torch.load
 torch.load = lambda *args, **kwargs: original_torch_load(*args, **{**kwargs, "weights_only": False})
 
 
+def _cleanup_invalid_archive(dataset_root):
+    archive_path = os.path.join(dataset_root, "biokg.zip")
+    if os.path.exists(archive_path) and not zipfile.is_zipfile(archive_path):
+        print("[WARN] Removing corrupted biokg.zip so OGB can download it again...")
+        os.remove(archive_path)
+
+
 def load_biokg_as_hetero():
     dataset_root = "dataset/biokg"
+    _cleanup_invalid_archive(dataset_root)
 
-    # CLEANUP STEP: Remove partially extracted dataset if exists
-    if os.path.exists(os.path.join(dataset_root, "raw")):
-        print("[WARN] Removing existing dataset directory to prevent OGB crash...")
-        shutil.rmtree(dataset_root)
+    try:
+        dataset = LinkPropPredDataset(name="ogbl-biokg", root=dataset_root)
+    except zipfile.BadZipFile:
+        _cleanup_invalid_archive(dataset_root)
+        dataset = LinkPropPredDataset(name="ogbl-biokg", root=dataset_root)
 
-    # Download and extract dataset cleanly
-    dataset = LinkPropPredDataset(name="ogbl-biokg", root=dataset_root)
     data = dataset[0]
 
     hetero_data = HeteroData()

@@ -1,7 +1,8 @@
 from flask import render_template, jsonify, request, session, send_file
-from src.utils.model import model, graph, rel_type_to_id
-from src.utils.id_resolver import resolve_pubchem_cid, resolve_umls_cui
 import os
+
+from src.utils.drug_search import has_search_index, search_drugs
+from src.utils.runtime_state import get_relation_types as load_relation_types, get_runtime_status
 
 def register_index(app):
     @app.route("/", methods=["GET"])
@@ -12,7 +13,20 @@ def register_index(app):
 
     @app.route("/relations", methods=["GET"])
     def get_relation_types():
-        return jsonify(sorted(set(k[1] for k in rel_type_to_id)))
+        return jsonify(load_relation_types())
+
+    @app.route("/status", methods=["GET"])
+    def runtime_status():
+        return jsonify(get_runtime_status())
+
+    @app.route("/drug_search", methods=["GET"])
+    def drug_search():
+        query = request.args.get("q", "")
+        limit = min(int(request.args.get("limit", 10)), 20)
+        return jsonify({
+            "ready": has_search_index(),
+            "results": search_drugs(query, limit=limit),
+        })
 
     @app.route("/download_log", methods=["GET"])
     def download_log():

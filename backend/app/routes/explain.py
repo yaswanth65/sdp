@@ -1,6 +1,6 @@
 from flask import request, jsonify, render_template
-from src.utils.model import model, graph, rel_type_to_id
 from src.explain.explain_ddi import run_explainer
+from src.utils.runtime_state import require_runtime_ready
 
 # Add the HTML formatter
 def format_explanation_as_html(result, drug1_id, drug2_id):
@@ -34,6 +34,11 @@ def register_explain(app):
     @app.route("/explain", methods=["GET"])
     def explain():
         try:
+            runtime = require_runtime_ready()
+            model = runtime.model
+            graph = runtime.graph
+            rel_type_to_id = runtime.rel_type_to_id
+
             drug1_id = int(request.args.get("drug1_id"))
             drug2_id = int(request.args.get("drug2_id"))
             relation = request.args.get("relation_type")
@@ -65,13 +70,17 @@ def register_explain(app):
     @app.route("/explain_view")
     def explain_view():
         try:
+            runtime = require_runtime_ready()
+            model = runtime.model
+            graph = runtime.graph
+
             drug1_id = int(request.args.get("drug1_id"))
             drug2_id = int(request.args.get("drug2_id"))
 
             result = run_explainer(model, graph, drug1_id, drug2_id)
             html_content = format_explanation_as_html(result, drug1_id, drug2_id)
 
-            return render_template("explanation.html", html_output=html_content)
+            return render_template("explaination.html", html_output=html_content)
 
         except Exception as e:
-            return render_template("explanation.html", html_output=f"<p style='color:red;'>Error: {e}</p>")
+            return render_template("explaination.html", html_output=f"<p style='color:red;'>Error: {e}</p>")

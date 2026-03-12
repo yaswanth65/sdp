@@ -38,6 +38,9 @@ def ensure_required_files():
     DB_JSON_URL = os.getenv("DRUGBANK_JSON_URL")
     DB_XML_URL = os.getenv("DRUGBANK_XML_URL")
 
+    os.makedirs("models", exist_ok=True)
+    os.makedirs(os.path.join("backend", "drugbank_data"), exist_ok=True)
+
     if not MODEL_URL:
         raise EnvironmentError("Missing MODEL_URL in environment variables.")
     if not DB_JSON_URL:
@@ -48,4 +51,15 @@ def ensure_required_files():
     download_file(MODEL_URL, "models/model_checkpoint.pt")
     download_file(DB_JSON_URL, "backend/drugbank_data/drugbank_slim.json")
     download_file(DB_XML_URL, "backend/drugbank_data/drugbank_all_drug_links.xml")
+
+
+def ensure_model_file():
+    model_url = os.getenv("MODEL_URL")
+
+    os.makedirs("models", exist_ok=True)
+
+    if not model_url:
+        raise EnvironmentError("Missing MODEL_URL in environment variables.")
+
+    download_file(model_url, "models/model_checkpoint.pt")
 

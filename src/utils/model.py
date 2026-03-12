@@ -1,7 +1,23 @@
 import torch
+from pathlib import Path
+
 from src.models.rgcn_model import RGCN
 from src.data.load_biokg import load_biokg_as_hetero
 from src.utils.mapping_loader import load_entity_mappings
+
+
+def resolve_mapping_dir():
+    candidates = [
+        Path("dataset/biokg/mapping"),
+        Path("dataset/biokg/ogbl_biokg/mapping"),
+        Path("dataset/ogbl_biokg/mapping"),
+    ]
+
+    for candidate in candidates:
+        if candidate.exists():
+            return str(candidate)
+
+    raise FileNotFoundError("Could not locate the BioKG mapping directory after dataset download.")
 
 # Device
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -38,7 +54,7 @@ model.load_state_dict(checkpoint["model_state_dict"])
 model.eval()
 
 # Entity name mapping
-entity_mappings = load_entity_mappings("dataset/ogbl_biokg/mapping")
+entity_mappings = load_entity_mappings(resolve_mapping_dir())
 
 # Debug info
 print(f"✅ flat_edge_index shape: {flat_edge_index.shape}")

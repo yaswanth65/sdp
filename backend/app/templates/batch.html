@@ -65,11 +65,79 @@
     .back-link a:hover {
       text-decoration: underline;
     }
+    .status-panel {
+      background: #fff;
+      border: 1px solid #d7e0ea;
+      border-radius: 8px;
+      padding: 16px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.04);
+      margin-bottom: 20px;
+    }
+    .progress-bar {
+      width: 100%;
+      height: 12px;
+      border-radius: 999px;
+      background: #e7edf3;
+      overflow: hidden;
+      margin: 10px 0 8px;
+    }
+    .progress-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #1f7ae0, #22a06b);
+      transition: width 0.4s ease;
+    }
+    .status-meta {
+      font-size: 0.92rem;
+      color: #4e5d6c;
+      margin: 4px 0;
+    }
   </style>
+  <script>
+    async function refreshRuntimeStatus() {
+      const res = await fetch('/status');
+      const status = await res.json();
+      const progress = status.download_progress || {};
+      const percent = progress.percent ?? 0;
+
+      document.getElementById('runtime-progress-fill').style.width = `${percent}%`;
+
+      if (status.ready) {
+        document.getElementById('runtime-status-label').textContent = 'KGNN model is ready.';
+      } else if (progress.stage === 'extracting_or_initializing') {
+        document.getElementById('runtime-status-label').textContent = 'Dataset download complete. Extracting files and initializing the model.';
+      } else if (status.loading) {
+        document.getElementById('runtime-status-label').textContent = 'BioKG dataset is downloading in the background.';
+      } else if (status.error) {
+        document.getElementById('runtime-status-label').textContent = 'Background initialization failed.';
+      } else {
+        document.getElementById('runtime-status-label').textContent = 'Background initialization is waiting to start.';
+      }
+
+      if (progress.total_mb !== null && progress.total_mb !== undefined) {
+        document.getElementById('runtime-status-meta').textContent = `${progress.downloaded_mb} MB of ${progress.total_mb} MB downloaded (${percent.toFixed(1)}%).`;
+      } else {
+        document.getElementById('runtime-status-meta').textContent = `${progress.downloaded_mb || 0} MB downloaded.`;
+      }
+    }
+
+    window.onload = () => {
+      refreshRuntimeStatus();
+      window.setInterval(refreshRuntimeStatus, 4000);
+    };
+  </script>
 </head>
 <body>
 
   <h2>Batch Prediction Upload</h2>
+
+  <div class="status-panel">
+    <div id="runtime-status-label"><strong>Checking KGNN runtime status...</strong></div>
+    <div class="progress-bar">
+      <div id="runtime-progress-fill" class="progress-bar-fill"></div>
+    </div>
+    <div id="runtime-status-meta" class="status-meta"></div>
+  </div>
 
   <div class="back-link">
     <a href="/">← Back to Home</a>
@@ -83,13 +151,16 @@
 
   <div style="margin-top: 20px; background: #fff; border: 1px solid #ccc; padding: 15px; border-radius: 8px;">
     <h4 style="margin-bottom: 10px;">📄 Required CSV Format:</h4>
-    <p>The CSV file should include the following columns:</p>
+    <p>The CSV file should include `relation_type` and either ID columns or name columns:</p>
     <pre style="background: #f5f5f5; padding: 10px; border-radius: 6px; overflow-x: auto;">
   drug1_id,drug2_id,relation_type
   58,89,drug-drug_cancer
   102,67,drug-drug_gene
+
+  drug1_name,drug2_name,relation_type
+  aspirin,ibuprofen,drug-drug_cancer
   ...</pre>
-    <p><strong>Note:</strong> Headers are required. Relation type must match available types from the home page dropdown.</p>
+    <p><strong>Note:</strong> Headers are required. Relation type must match available types from the home page dropdown. Name-based CSV resolution depends on the BioKG mapping files being available.</p>
   </div>
 
   {% if predictions %}
